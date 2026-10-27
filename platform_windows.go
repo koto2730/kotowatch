@@ -3,11 +3,17 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
+
+const createNoWindow = 0x08000000
 
 func defaultConfigPath() string {
 	return "rules.yaml"
@@ -42,4 +48,46 @@ func relaunchAsAdmin() error {
 	cwdPtr, _ := windows.UTF16PtrFromString(cwd)
 
 	return windows.ShellExecute(0, verbPtr, exePtr, argPtr, cwdPtr, windows.SW_SHOWNORMAL)
+}
+
+func startBackgroundProcess(pidFile string) (int, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return 0, err
+	}
+	childArgs := buildDaemonChildArgs(os.Args[1:])
+	cmd := exec.Command(exe, childArgs...)
+	cmd.Dir, _ = os.Getwd()
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | createNoWindow,
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(pid)+"\n"), 0644)
+	_ = cmd.Process.Release()
+	return pid, nil
+}
+
+func stopBackgroundProcess(pidFile string) (int, error) {
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		return 0, fmt.Errorf("PIDファイル (%s) が見つかりません: %w", pidFile, err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
+		return 0, fmt.Errorf("不正なPIDです: %s", string(data))
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		_ = os.Remove(pidFile)
+		return pid, err
+	}
+	if err := proc.Kill(); err != nil {
+		_ = os.Remove(pidFile)
+		return pid, err
+	}
+	_ = os.Remove(pidFile)
+	return pid, nil
 }

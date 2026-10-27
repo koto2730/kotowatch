@@ -27,6 +27,15 @@ watch_paths:
   - '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup'
   - 'C:\Windows\System32\drivers\etc'
 
+# アラート検知時のデフォルトアクション設定
+# Note: --silent (-s) または --background (-b) 指定時は desktop_notify が自動的に ON になります。
+alert_actions:
+  cooldown: 10s                         # 同一ルール・同一プロセスの通知連打を抑制する時間
+  log_file: "kotowatch_alerts.jsonl"    # 検知ログの自動保存先（空文字 "" で無効化）
+  # desktop_notify: true                # 通常モードでもOSデスクトップ通知を出す場合は true
+  webhook_url: ""                       # Slack / Discord / 汎用 Webhook URL（任意）
+  exec_command: ""                      # 外部スクリプト（引数として <type> <action> <file_path> が順番に渡されます）
+
 rules:
   # ============================================================================
   # 1. プロセス・コマンドライン監視 (type: process)
@@ -133,6 +142,12 @@ rules:
       - "wbadmin delete catalog"
       - "bcdedit /set {default} recoveryenabled no"
       - "bcdedit /set {default} bootstatuspolicy ignoreallfailures"
+    # ルール個別の追加アクション指定例（任意）:
+    # on_alert:
+    #   kill_process: true
+    #   desktop_notify: true
+    #   exec_command: 'C:\scripts\on_alert.ps1'
+    #   # -> スクリプト(.ps1 / .bat / .py 等)を直接指定可能。第1引数=type, 第2引数=action, 第3引数=file_path が自動で渡されます
 
   # [1-7] 永続化（自動起動レジストリ・スケジュールタスク・サービス作成）
   - id: persistence_creation

@@ -18,6 +18,15 @@ watch_paths:
   - '~/Documents'
   - '~/Downloads'
 
+# アラート検知時のデフォルトアクション設定
+# Note: --silent (-s) または --background (-b) 指定時は desktop_notify が自動的に ON になります。
+alert_actions:
+  cooldown: 10s                         # 同一ルール・同一プロセスの通知連打を抑制する時間
+  log_file: "kotowatch_alerts.jsonl"    # 検知ログの自動保存先（空文字 "" で無効化）
+  # desktop_notify: true                # 通常モードでもOSデスクトップ通知を出す場合は true
+  webhook_url: ""                       # Slack / Discord / 汎用 Webhook URL（任意）
+  exec_command: ""                      # 外部スクリプト（引数 $1=type, $2=action, $3=file_path が自動で渡されます）
+
 rules:
   # ============================================================================
   # 1. プロセス・コマンドライン監視 (type: process)

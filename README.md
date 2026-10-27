@@ -17,6 +17,15 @@
   - **Windows**: **ETW (Event Tracing for Windows)** カーネルトレース（`Kernel-Process`, `DNS-Client`, `Kernel-Network`, `Kernel-File`）＋ `fsnotify`（非管理者時はプロセス差分＋TCP拡張テーブルへ自動フォールバック）。
   - **macOS**: **Endpoint Security (`eslogger`)** カーネルイベントストリーム（root実行時）＋ `ps` / `lsof` / BSD `kqueue` (`fsnotify`) によるリアルタイム監視。起動時に `rules.macos.yaml` を自動選択します。
   - **Linux**: **`/proc/net/tcp` + `/proc/<pid>/fd`** ソケットinode直接解析（`lsof` がない最小構成サーバでも動作）＋ `ps` / Linux `inotify` (`fsnotify`) によるリアルタイム監視。起動時に `rules.linux.yaml` を自動選択します。
+- **アラート検知時のアクション自動実行（v0.2.0〜）**:
+  - **ログファイル自動保存 (`log_file`)**: アラート発生時に `kotowatch_alerts.jsonl`（JSON Lines形式）へ自動追記します（デフォルト有効）。
+  - **OSデスクトップ通知 (`desktop_notify`)**: Windows トースト通知、macOS Notification Center (`osascript`)、Linux `notify-send` によるポップアップ通知を表示します。
+  - **Webhook 通知 (`webhook_url`)**: Slack / Discord の URL を自動判別して整形メッセージを POST 送信します（汎用 JSON Webhook も対応）。
+  - **外部コマンド実行 (`exec_command`) & プロセス強制終了 (`kill_process`)**: 指定したスクリプトに対して第1〜第3引数（`type`, `action`, `file_path`）を自動で渡して実行するほか、危険プロセスの自動 Kill に対応しています。
+  - **クールダウン制御 (`cooldown`)**: 短時間の同一アラート連打を自動抑制（デフォルト `10s`）します。
+- **サイレントモード・バックグラウンド常駐稼働（v0.2.0〜）**:
+  - `--silent` (`-s`) でターミナル出力を消して通知とログ記録のみで稼働できます。
+  - `--background` (`-b`) でコンソールウィンドウを表示せず裏で常駐起動し、`--stop` でいつでも安全に停止できます。
 - **YAMLによる柔軟なルール設定**: コードを再ビルドすることなく、`rules.yaml`（Windows用）、`rules.macos.yaml`（macOS用）、`rules.linux.yaml`（Linux用）を編集するだけで監視対象フォルダや検知ルールを自在にカスタマイズできます。
 
 ---
@@ -93,6 +102,10 @@ cd build\windows
 
 # 3. 管理者権限（UAC昇格）で別ウィンドウ起動（ETWカーネル監視のフル機能を有効化）
 .\kotowatch.exe -v --elevate
+
+# 4. バックグラウンド（ウィンドウ非表示・サイレントモード）で常駐開始 / 停止
+.\kotowatch.exe --background
+.\kotowatch.exe --stop
 ```
 
 #### macOS の場合 (`build/macos/`)
@@ -103,8 +116,9 @@ chmod +x ./kotowatch
 # 1. リアルタイム観察モード（sudoでシステム全体 + Endpoint Security監視を有効化）
 sudo ./kotowatch -v
 
-# 2. 一般ユーザー権限で手軽に動作確認する場合
-./kotowatch -v
+# 2. バックグラウンドで常駐開始 / 停止
+sudo ./kotowatch --background
+sudo ./kotowatch --stop
 ```
 > **macOS でのヒント**: macOS 13 以降で `sudo` 実行時に Apple Endpoint Security (`eslogger`) によるカーネルイベント監視を有効化する場合は、「システム設定 > プライバシーとセキュリティ > フルディスクアクセス」でお使いのターミナル（Terminal.app / iTerm2 等）を許可しておくと、より詳細なイベントが取得できます。
 
@@ -116,16 +130,60 @@ chmod +x ./kotowatch
 # 1. リアルタイム観察モード（sudoで全ユーザーのプロセス・ソケットinodeの紐付けを有効化）
 sudo ./kotowatch -v
 
-# 2. 通常運用モード（アラートのみ表示）
-sudo ./kotowatch
+# 2. バックグラウンドで常駐開始 / 停止
+sudo ./kotowatch --background
+sudo ./kotowatch --stop
 ```
 
 | フラグ | 説明 |
 | :--- | :--- |
 | `-v`, `--watch-all` | アラートだけでなく、通常のプロセス起動 (`[PROC]`)・通信 (`[NET]`)・DNS (`[DNS]`)・ファイル操作 (`[FILE]`) もすべてリアルタイム表示します。 |
-| `--config <path>` | ルール定義YAMLファイルのパスを指定します（デフォルト: `rules.yaml`）。 |
-| `--elevate` | 非管理者ターミナルから実行した際、UACダイアログを表示して管理者権限のコンソールで再起動します。 |
+| `-s`, `--silent` | ターミナルへの文字出力を行わず、設定されたアクション（OSデスクトップ通知・ログ保存・Webhook等）のみを実行します。 |
+| `-b`, `--background` | コンソール画面を切り離してバックグラウンド（非表示ウィンドウ）で常駐起動します（`kotowatch.pid` にPIDを記録）。 |
+| `--stop` | `--background` で起動中のバックグラウンドプロセスを安全に停止します。 |
+| `--config <path>` | ルール定義YAMLファイルのパスを指定します（デフォルト: `rules.yaml` / OS別ファイル自動判別）。 |
+| `--elevate` | 非管理者ターミナルから実行した際、管理者権限（Windows: UAC / macOS,Linux: `sudo`）へ昇格して起動します。 |
 | `--duration <time>` | 指定時間（例: `15s`, `5m`）だけ監視を実行して自動終了します（省略または `0` で無制限）。 |
+| `-V`, `--version` | バージョン情報（例: `kotowatch v0.2.0`）を表示します。 |
+
+---
+
+## アラート検知時のアクション設定（`alert_actions` / `on_alert`）
+
+`rules.yaml` 上部の `alert_actions` セクションで、アラート検知時の通知・記録動作を設定できます。
+
+```yaml
+alert_actions:
+  cooldown: 10s                         # 同一ルール・同一プロセスの通知連打を抑制する時間
+  log_file: "kotowatch_alerts.jsonl"    # 検知ログの自動保存先（JSON Lines形式 / 空文字 "" で無効化）
+  # desktop_notify: true                # 通常モードでもOSデスクトップ通知を出す場合は true（-s / -b 時は自動ON）
+  webhook_url: ""                       # Slack / Discord（URLから自動判別）または汎用JSON Webhook URL
+  exec_command: ""                      # アラート発生時に実行する外部スクリプト（引数: <type> <action> <file_path>）
+```
+
+### `exec_command` に渡される引数仕様
+
+`exec_command` には、**スクリプトのファイルパスを直接指定**（例: `C:\scripts\on_alert.ps1`, `C:\scripts\on_alert.bat`, `/path/to/on_alert.sh`, `on_alert.py`）することができます。拡張子（`.ps1`, `.bat`, `.cmd`, `.sh`, `.py`, `.vbs` 等）に応じて適切なランタイム（PowerShell の場合は `-ExecutionPolicy Bypass` 付き）が自動選択され、末尾に以下の **3つの引数** が自動的に付与されて呼び出されます。
+
+| 引数位置 | 内容 | 値の例 |
+| :--- | :--- | :--- |
+| **第1引数** (`$1` / `%1` / `$args[0]`) | `type`（イベント種別） | `PROC`, `NET`, `DNS`, `FILE` |
+| **第2引数** (`$2` / `%2` / `$args[1]`) | `action`（操作種別） | `START`, `CONNECT`, `ACCEPT`, `QUERY`, `CREATE`, `WRITE`, `DELETE`, `RENAME` |
+| **第3引数** (`$3` / `%3` / `$args[2]`) | `file_path`（対象パス） | ファイル監視時は対象ファイルパス、プロセス/通信監視時は実行ファイルパス（`ExePath`） |
+
+また、特定のルールにだけ個別の対応（プロセスの強制終了 `kill_process: true` や専用スクリプト実行）を設定する場合は、各ルールに `on_alert` を記述できます。
+
+```yaml
+  - id: ransomware_shadowcopy_deletion
+    severity: CRITICAL
+    description: "シャドウコピー（バックアップ）の削除を検知"
+    type: process
+    command_contains:
+      - "vssadmin delete shadows"
+    on_alert:
+      kill_process: true
+      exec_command: 'C:\scripts\on_alert.ps1'
+```
 
 ---
 
@@ -291,6 +349,10 @@ kotowatch/
 │   ├── macos/                          # macOS (kotowatch[arm64/amd64] + rules.yaml)
 │   └── linux/                          # Linux (kotowatch[amd64/arm64] + rules.yaml)
 └── internal/
+    ├── action/
+    │   ├── dispatcher.go               # アラートアクション実行・クールダウン・Log/Webhook制御
+    │   ├── notify_windows.go           # Windows トースト通知・非表示コマンド実行
+    │   └── notify_unix.go              # macOS (osascript) / Linux (notify-send) 通知・コマンド実行
     ├── model/
     │   └── event.go                    # OS非依存のイベント・アラート構造体
     ├── config/

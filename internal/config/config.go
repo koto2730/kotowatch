@@ -3,14 +3,44 @@ package config
 import (
 	"os"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Config represents the top-level YAML configuration for kotowatch.
 type Config struct {
-	WatchPaths []string `yaml:"watch_paths"`
-	Rules      []Rule   `yaml:"rules"`
+	AlertActions AlertActions `yaml:"alert_actions"`
+	WatchPaths   []string     `yaml:"watch_paths"`
+	Rules        []Rule       `yaml:"rules"`
+}
+
+// AlertActions defines global default actions executed when an alert is triggered.
+type AlertActions struct {
+	Cooldown      string `yaml:"cooldown,omitempty"`       // e.g. "10s" (default: 10s)
+	DesktopNotify *bool  `yaml:"desktop_notify,omitempty"` // OS toast / desktop notification
+	LogFile       string `yaml:"log_file,omitempty"`       // Path to JSONL alert log file
+	WebhookURL    string `yaml:"webhook_url,omitempty"`    // Slack / Discord / Generic Webhook URL
+	ExecCommand   string `yaml:"exec_command,omitempty"`   // Custom command / script to execute
+}
+
+// CooldownDuration parses Cooldown or returns a 10s default.
+func (a AlertActions) CooldownDuration() time.Duration {
+	if a.Cooldown == "" {
+		return 10 * time.Second
+	}
+	if d, err := time.ParseDuration(a.Cooldown); err == nil && d >= 0 {
+		return d
+	}
+	return 10 * time.Second
+}
+
+// RuleActions defines optional per-rule action overrides.
+type RuleActions struct {
+	DesktopNotify *bool  `yaml:"desktop_notify,omitempty"`
+	WebhookURL    string `yaml:"webhook_url,omitempty"`
+	ExecCommand   string `yaml:"exec_command,omitempty"`
+	KillProcess   bool   `yaml:"kill_process,omitempty"`
 }
 
 // Rule defines a detection rule for process, network, dns, or file events.
@@ -21,27 +51,30 @@ type Rule struct {
 	Type        string `yaml:"type"` // "process", "network", "dns", "file"
 
 	// Process & Common matching criteria
-	ProcessNames          []string `yaml:"process_names,omitempty"`
-	ExcludeProcessNames   []string `yaml:"exclude_process_names,omitempty"`
-	ParentNames           []string `yaml:"parent_names,omitempty"`
-	ExePathContains       []string `yaml:"exe_path_contains,omitempty"`
-	CommandContains       []string `yaml:"command_contains,omitempty"`
-	CommandAll            []string `yaml:"command_all,omitempty"`
+	ProcessNames           []string `yaml:"process_names,omitempty"`
+	ExcludeProcessNames    []string `yaml:"exclude_process_names,omitempty"`
+	ParentNames            []string `yaml:"parent_names,omitempty"`
+	ExePathContains        []string `yaml:"exe_path_contains,omitempty"`
+	CommandContains        []string `yaml:"command_contains,omitempty"`
+	CommandAll             []string `yaml:"command_all,omitempty"`
 	ExcludeCommandContains []string `yaml:"exclude_command_contains,omitempty"`
-	UsersContain          []string `yaml:"users_contain,omitempty"`
+	UsersContain           []string `yaml:"users_contain,omitempty"`
 
 	// Network / DNS matching criteria
-	Direction         string   `yaml:"direction,omitempty"` // "inbound", "outbound"
-	LocalPorts        []uint16 `yaml:"local_ports,omitempty"`
-	RemotePorts       []uint16 `yaml:"remote_ports,omitempty"`
-	RemoteIPsContain  []string `yaml:"remote_ips_contain,omitempty"`
-	DomainsContain    []string `yaml:"domains_contain,omitempty"`
+	Direction        string   `yaml:"direction,omitempty"` // "inbound", "outbound"
+	LocalPorts       []uint16 `yaml:"local_ports,omitempty"`
+	RemotePorts      []uint16 `yaml:"remote_ports,omitempty"`
+	RemoteIPsContain []string `yaml:"remote_ips_contain,omitempty"`
+	DomainsContain   []string `yaml:"domains_contain,omitempty"`
 
 	// File matching criteria
 	Actions             []string `yaml:"actions,omitempty"` // "CREATE", "WRITE", "DELETE", "RENAME"
 	PathContains        []string `yaml:"path_contains,omitempty"`
 	ExcludePathContains []string `yaml:"exclude_path_contains,omitempty"`
 	Extensions          []string `yaml:"extensions,omitempty"` // e.g. [".exe", ".ps1", ".bat"]
+
+	// Optional per-rule alert response actions
+	OnAlert RuleActions `yaml:"on_alert,omitempty"`
 }
 
 // Load reads and parses the YAML configuration file, expanding environment variables in watch_paths.
@@ -63,6 +96,9 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	cfg.WatchPaths = expanded
+	if cfg.AlertActions.LogFile != "" {
+		cfg.AlertActions.LogFile = expandWindowsEnv(cfg.AlertActions.LogFile)
+	}
 	return &cfg, nil
 }
 

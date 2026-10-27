@@ -32,6 +32,12 @@ func (d *Detector) Evaluate(ev model.Event) []model.Alert {
 				Severity:    sev,
 				Description: r.Description,
 				Event:       ev,
+				Actions: model.RuleActionOverrides{
+					DesktopNotify: r.OnAlert.DesktopNotify,
+					WebhookURL:    r.OnAlert.WebhookURL,
+					ExecCommand:   r.OnAlert.ExecCommand,
+					KillProcess:   r.OnAlert.KillProcess,
+				},
 			})
 		}
 	}

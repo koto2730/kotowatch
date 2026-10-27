@@ -393,10 +393,10 @@ func (e *etwEngine) handleRecord(rec *eventRecord) {
 		if id == 1 {
 			props := extractTDHProperties(rec)
 			pid := parseUint32Prop(props["ProcessID"], headerPID)
-			if pid == e.selfPID || pid == 0 {
+			ppid := parseUint32Prop(props["ParentProcessID"], 0)
+			if pid == e.selfPID || ppid == e.selfPID || pid == 0 {
 				return
 			}
-			ppid := parseUint32Prop(props["ParentProcessID"], 0)
 			imgName := e.normalizePath(parseStringProp(props["ImageName"]))
 			cmdLine := parseStringProp(props["CommandLine"])
 
@@ -577,6 +577,8 @@ func (e *etwEngine) shouldReportFile(dosPath string) bool {
 	if strings.Contains(lower, `\appdata\local\temp\`) ||
 		strings.Contains(lower, `\appdata\local\google\chrome\user data\`) ||
 		strings.Contains(lower, `\appdata\local\microsoft\edge\user data\`) ||
+		strings.Contains(lower, "kotowatch_alerts") ||
+		strings.HasSuffix(lower, "kotowatch.pid") ||
 		strings.HasSuffix(lower, ".tmp") ||
 		strings.HasSuffix(lower, ".etl") ||
 		strings.HasSuffix(lower, ".log") {
