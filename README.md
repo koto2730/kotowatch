@@ -29,17 +29,20 @@
 build/
 ├── windows/
 │   ├── kotowatch.exe         # Windows (x64 / amd64) 実行ファイル
+│   ├── kotoreport.exe        # ログ解析レポートツール
 │   └── rules.yaml            # Windows用 標準20ルール設定
 ├── macos/
 │   ├── kotowatch             # macOS デフォルト実行ファイル (Apple Silicon arm64)
 │   ├── kotowatch-arm64       # macOS Apple Silicon (M1/M2/M3/M4) 用
 │   ├── kotowatch-amd64       # macOS Intel (x86_64) 用
+│   ├── kotoreport            # ログ解析レポートツール (arm64、-arm64 / -amd64 版もあり)
 │   ├── rules.yaml            # macOS用 標準20ルール設定
 │   └── rules.macos.yaml      # macOS用 標準20ルール設定（明示名）
 └── linux/
     ├── kotowatch             # Linux デフォルト実行ファイル (x86_64 / amd64)
     ├── kotowatch-amd64       # Linux x86_64 (amd64) 用
     ├── kotowatch-arm64       # Linux ARM64 (AWS Graviton / Raspberry Pi等) 用
+    ├── kotoreport            # ログ解析レポートツール (amd64、-amd64 / -arm64 版もあり)
     ├── rules.yaml            # Linux用 標準20ルール設定
     └── rules.linux.yaml      # Linux用 標準20ルール設定（明示名）
 ```
@@ -70,6 +73,7 @@ $env:GOOS="linux"; $env:GOARCH="arm64"; go build -o build/linux/kotowatch-arm64 
 ```bash
 # 現在のOS向けにそのままビルドする場合
 go build -o kotowatch .
+go build -o kotoreport ./cmd/kotoreport   # ログ解析レポートツール
 
 # 各OS向けにクロスビルドする場合
 GOOS=windows GOARCH=amd64 go build -o build/windows/kotowatch.exe .
@@ -77,6 +81,10 @@ GOOS=darwin  GOARCH=arm64 go build -o build/macos/kotowatch-arm64 .
 GOOS=darwin  GOARCH=amd64 go build -o build/macos/kotowatch-amd64 .
 GOOS=linux   GOARCH=amd64 go build -o build/linux/kotowatch-amd64 .
 GOOS=linux   GOARCH=arm64 go build -o build/linux/kotowatch-arm64 .
+
+# kotoreport も同様に ./cmd/kotoreport を指定してビルドします（例）
+GOOS=windows GOARCH=amd64 go build -o build/windows/kotoreport.exe ./cmd/kotoreport
+GOOS=linux   GOARCH=amd64 go build -o build/linux/kotoreport-amd64 ./cmd/kotoreport
 ```
 
 ### 2. 実行コマンドとオプション
@@ -98,7 +106,7 @@ cd build\windows
 #### macOS の場合 (`build/macos/`)
 ```bash
 cd build/macos
-chmod +x ./kotowatch
+chmod +x ./kotowatch ./kotoreport
 
 # 1. リアルタイム観察モード（sudoでシステム全体 + Endpoint Security監視を有効化）
 sudo ./kotowatch -v
@@ -111,7 +119,7 @@ sudo ./kotowatch -v
 #### Linux の場合 (`build/linux/`)
 ```bash
 cd build/linux
-chmod +x ./kotowatch
+chmod +x ./kotowatch ./kotoreport
 
 # 1. リアルタイム観察モード（sudoで全ユーザーのプロセス・ソケットinodeの紐付けを有効化）
 sudo ./kotowatch -v
@@ -126,6 +134,8 @@ sudo ./kotowatch
 | `--config <path>` | ルール定義YAMLファイルのパスを指定します（デフォルト: `rules.yaml`）。 |
 | `--elevate` | 非管理者ターミナルから実行した際、UACダイアログを表示して管理者権限のコンソールで再起動します。 |
 | `--duration <time>` | 指定時間（例: `15s`, `5m`）だけ監視を実行して自動終了します（省略または `0` で無制限）。 |
+| `--log <path>` | 全イベントとアラートを **JSON Lines** 形式でファイルに追記保存します（`-v` の有無に関係なく全イベントを記録）。`kotoreport` で解析できます。 |
+| `--log-alerts-only` | `--log` にアラートとその対象イベントだけを保存し、ログ容量を抑えます。 |
 
 ---
 
@@ -147,6 +157,71 @@ sudo ./kotowatch
   User    : DESKTOP\User
   Command : "C:\Windows\system32\curl.exe" -s https://example.com
   Network : [OUTBOUND] 100.90.126.159:51745 -> 172.66.147.243:443
+```
+
+---
+
+## ログ解析レポート（`kotoreport`）
+
+`kotoreport` は kotowatch のログを集計し、アラート・プロセス・通信・ファイル操作の傾向をまとめたレポートを作成する別の実行ファイルです。
+
+### 1. ログを記録する
+
+```bash
+# 監視しながら JSON Lines ログを保存（推奨）
+sudo ./kotowatch --log logs/kotowatch.jsonl
+
+# アラートだけを残して容量を抑える場合
+sudo ./kotowatch --log logs/kotowatch.jsonl --log-alerts-only
+```
+
+`--log` を付けていない過去の出力でも、ターミナル出力をファイルにリダイレクトしてあれば解析できます（色付き出力・PowerShell の `>` による UTF-16 にも対応）。ただし `-v` なしの出力にはアラートしか含まれないため、統計もアラート分のみになります。
+
+```powershell
+.\kotowatch.exe -v > watch.txt
+```
+
+### 2. レポートを作成する
+
+```bash
+# ターミナルに概要を表示
+./kotoreport logs/kotowatch.jsonl
+
+# HTMLレポート（ブラウザで開ける単一ファイル。ライト/ダークモード対応）
+./kotoreport -o report.html logs/kotowatch.jsonl
+
+# Markdown で出力、複数ファイル・ワイルドカード指定
+./kotoreport -o report.md logs/*.jsonl
+
+# 期間と重要度で絞り込み（直近24時間の HIGH 以上）
+./kotoreport -since 24h -min-severity HIGH -o report.html logs/kotowatch.jsonl
+```
+
+| フラグ | 説明 |
+| :--- | :--- |
+| `-o <path>` | 出力ファイル（省略時は標準出力）。 |
+| `-format text\|md\|html` | 出力形式（省略時は `-o` の拡張子から判定、なければ `text`）。 |
+| `-since` / `-until` | 集計期間。`2026-12-01`、`"2026-12-01 09:00"`、`24h`（＝24時間前）などを指定できます。 |
+| `-min-severity` | この重要度以上のアラートのみ集計（`LOW` / `MEDIUM` / `HIGH` / `CRITICAL`）。 |
+| `-top <n>` | ランキング表の表示件数（既定 15）。 |
+| `-max-alerts <n>` | アラート詳細の最大表示件数（既定 200、`0` で無制限）。 |
+
+### レポートの内容
+
+- **概要・注目ポイント**: イベント種別ごとの件数、重要度別アラート件数、自動で抽出した注目点（高重要度アラート、特定ルールへの偏り＝誤検知候補、グローバルIPからの着信、ファイル削除など）
+- **時系列**: 期間の長さに応じた単位（5分〜1日）でのイベント数・アラート数の推移
+- **アラート**: ルール別集計と、同一ルール・プロセス・対象をまとめたアラート詳細（重要度順）
+- **プロセス**: 起動回数ランキング、親子関係、1回だけ起動された実行ファイル、実行ユーザー
+- **ネットワーク / DNS**: 外向き通信の多いプロセス、接続先（グローバル/プライベート区分付き）、外部からの着信、ドメイン
+- **ファイル操作**: 操作種別、操作の多いフォルダ・プロセス、削除されたファイル
+
+### ログ形式（JSON Lines）
+
+1行が1レコードで、`kind` が `session`（監視開始時の環境情報）、`event`（観測イベント）、`alert`（ルール一致）のいずれかです。`jq` などで直接扱うこともできます。
+
+```json
+{"kind":"event","event":{"ts":"2026-12-18T11:33:31+09:00","type":"FILE","action":"DELETE","process":"(fsnotify)","path":"/home/user/Downloads/a.sh"}}
+{"kind":"alert","alert":{"rule_id":"file_deleted_in_watched_dir","severity":"HIGH","description":"...","event":{...}}}
 ```
 
 ---
@@ -281,6 +356,9 @@ Linux 版（`rules.linux.yaml`）では、Linux サーバ・デスクトップ�
 ```text
 kotowatch/
 ├── main.go                             # CLIエントリポイント・ターミナル出力制御
+├── cmd/
+│   └── kotoreport/
+│       └── main.go                     # ログ解析レポートツールのエントリポイント
 ├── platform_windows.go                 # Windows固有のコンソール・UAC昇格処理
 ├── platform_unix.go                    # macOS / Linux 固有の設定選択・sudo昇格処理
 ├── rules.yaml                          # Windows用 監視パス・全20検知ルール定義
@@ -295,6 +373,14 @@ kotowatch/
     │   └── event.go                    # OS非依存のイベント・アラート構造体
     ├── config/
     │   └── config.go                   # YAMLルール読み込み・環境変数(~ / %VAR% / $VAR)展開
+    ├── eventlog/
+    │   ├── eventlog.go                 # JSON Lines ログの書き込み（--log）
+    │   ├── reader.go                   # ログ読み込み（JSONL / テキスト出力の自動判別）
+    │   └── textparse.go                # ターミナル出力テキストの解析
+    ├── report/
+    │   ├── analyze.go                  # ログ集計（ルール別・プロセス・通信・ファイル・時系列）
+    │   ├── sections.go                 # レポート構成と注目ポイント抽出
+    │   └── render_*.go                 # text / Markdown / HTML 出力
     ├── detector/
     │   └── detector.go                 # ルールマッチングエンジン
     ├── procstore/

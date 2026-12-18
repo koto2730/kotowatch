@@ -1,6 +1,7 @@
 # Root temporary / local build binaries (keep release artifacts under build/)
 /kotowatch
 /kotowatch.exe
+/kotoreport
 /*.exe
 /*.test
 /*.out

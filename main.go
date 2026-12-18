@@ -9,10 +9,12 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"kotowatch/internal/collector"
 	"kotowatch/internal/config"
 	"kotowatch/internal/detector"
+	"kotowatch/internal/eventlog"
 	"kotowatch/internal/model"
 	"kotowatch/internal/procstore"
 )
@@ -31,6 +33,8 @@ func main() {
 	watchAll := flag.Bool("watch-all", false, "通常イベント（全プロセス起動・通信・ファイル操作）もすべてリアルタイム表示する")
 	flag.BoolVar(watchAll, "v", false, "--watch-all の短縮フラグ")
 	duration := flag.Duration("duration", 0, "指定時間だけ実行して自動終了する（例: 15s, 0=無制限）")
+	logPath := flag.String("log", "", "イベントとアラートを JSON Lines 形式でファイルへ追記保存する（kotoreport で解析可能）")
+	logAlertsOnly := flag.Bool("log-alerts-only", false, "--log にアラートとその対象イベントだけを保存する（ログ容量を抑える）")
 	elevate := flag.Bool("elevate", false, "管理者権限(Windows:UAC / macOS,Linux:sudo)へ昇格して起動する")
 	flag.Parse()
 
@@ -70,15 +74,51 @@ func main() {
 		os.Exit(1)
 	}
 
-	printBanner(*configPath, cfg, col.Mode(), *watchAll)
+	var logger *eventlog.Writer
+	var flushTick <-chan time.Time
+	if *logPath != "" {
+		logger, err = eventlog.Open(*logPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s[ERROR] ログファイル (%s) を開けませんでした: %v%s\n", colorRed, *logPath, err, colorReset)
+			os.Exit(1)
+		}
+		defer logger.Close()
+		host, _ := os.Hostname()
+		mode := "all"
+		if *logAlertsOnly {
+			mode = "alerts"
+		}
+		logger.WriteSession(eventlog.Session{
+			Start: time.Now(), Host: host, OS: runtime.GOOS, Arch: runtime.GOARCH,
+			Collector: col.Mode(), Admin: procstore.IsAdmin(), Config: *configPath,
+			RuleCount: len(cfg.Rules), LogMode: mode,
+		})
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		flushTick = ticker.C
+	}
+
+	printBanner(*configPath, cfg, col.Mode(), *watchAll, *logPath)
 
 	for {
 		select {
 		case <-ctx.Done():
 			fmt.Printf("\n%s[INFO] kotowatch を終了しました。%s\n", colorGreen, colorReset)
 			return
+		case <-flushTick:
+			if err := logger.Flush(); err != nil {
+				fmt.Fprintf(os.Stderr, "%s[WARN] ログの書き込みに失敗しました: %v%s\n", colorYellow, err, colorReset)
+			}
 		case ev := <-events:
 			alerts := det.Evaluate(ev)
+			if logger != nil {
+				if !*logAlertsOnly || len(alerts) > 0 {
+					logger.WriteEvent(ev)
+				}
+				for _, a := range alerts {
+					logger.WriteAlert(a)
+				}
+			}
 			if len(alerts) > 0 {
 				for _, a := range alerts {
 					printAlert(a)
@@ -90,7 +130,7 @@ func main() {
 	}
 }
 
-func printBanner(cfgPath string, cfg *config.Config, mode string, watchAll bool) {
+func printBanner(cfgPath string, cfg *config.Config, mode string, watchAll bool, logPath string) {
 	adminStatus := fmt.Sprintf("%sTRUE (システム全体監視有効)%s", colorGreen, colorReset)
 	if !procstore.IsAdmin() {
 		hint := "管理者ターミナルで実行または --elevate を付与"
@@ -114,6 +154,9 @@ func printBanner(cfgPath string, cfg *config.Config, mode string, watchAll bool)
 	fmt.Printf("  表示モード : %s\n", modeDisplay)
 	fmt.Printf("  ルール定義 : %s (%d ルール読込済)\n", cfgPath, len(cfg.Rules))
 	fmt.Printf("  監視フォルダ: %s\n", strings.Join(cfg.WatchPaths, ", "))
+	if logPath != "" {
+		fmt.Printf("  ログ保存先 : %s (JSON Lines / kotoreport で解析できます)\n", logPath)
+	}
 	fmt.Println("================================================================================")
 	fmt.Println("  Ctrl+C で終了します。監視を開始しました...")
 	fmt.Println()
