@@ -70,6 +70,7 @@ type Report struct {
 	EventTypes map[model.EventType]int
 	Alerts     int
 	Severities map[string]int
+	Killed     int // alerts whose process was terminated by kill_process
 
 	Rules       []RuleStat
 	AlertGroups []AlertGroup
@@ -206,8 +207,8 @@ func (a *Analyzer) Add(rec eventlog.Record) {
 			a.addEvent(*rec.Event)
 		}
 	case eventlog.KindAlert:
-		if a.inRange(rec.Alert.Event.Timestamp) {
-			a.addAlert(*rec.Alert)
+		if a.inRange(rec.Alert.Event.Timestamp) && a.addAlert(*rec.Alert) && rec.Killed {
+			a.r.Killed++
 		}
 	}
 }
@@ -265,10 +266,11 @@ func (a *Analyzer) addEvent(ev model.Event) {
 	}
 }
 
-func (a *Analyzer) addAlert(al model.Alert) {
+// addAlert reports whether the alert passed the severity filter.
+func (a *Analyzer) addAlert(al model.Alert) bool {
 	sev := strings.ToUpper(al.Severity)
 	if a.opt.MinSeverity != "" && SeverityRank(sev) < SeverityRank(a.opt.MinSeverity) {
-		return
+		return false
 	}
 	ev := al.Event
 	a.span(ev.Timestamp)
@@ -307,6 +309,7 @@ func (a *Analyzer) addAlert(al model.Alert) {
 	if ev.Timestamp.After(g.Last) {
 		g.Last = ev.Timestamp
 	}
+	return true
 }
 
 func alertTarget(ev model.Event) string {

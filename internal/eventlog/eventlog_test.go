@@ -3,6 +3,7 @@ package eventlog
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -31,7 +32,8 @@ func TestJSONLRoundTrip(t *testing.T) {
 		ProcessName: "curl", RemoteAddr: "2001:db8::1", RemotePort: 443, Direction: "outbound"}
 	w.WriteSession(Session{Start: ts, OS: "linux", LogMode: "all"})
 	w.WriteEvent(ev)
-	w.WriteAlert(model.Alert{RuleID: "cli_transfer_outbound", Severity: "MEDIUM", Event: ev})
+	w.WriteAlert(model.Alert{RuleID: "cli_transfer_outbound", Severity: "MEDIUM", Event: ev,
+		Actions: model.RuleActionOverrides{WebhookURL: "https://hooks.example/secret"}})
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +41,11 @@ func TestJSONLRoundTrip(t *testing.T) {
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"kind":"event","event":{"ts":`)
 	f.Close()
+
+	raw, _ := os.ReadFile(path)
+	if strings.Contains(string(raw), "secret") {
+		t.Fatal("rule actions (webhook URL) leaked into the log")
+	}
 
 	recs, st := readAll(t, path)
 	if st.Format != FormatJSONL || st.Records != 3 || st.Skipped != 1 {
@@ -53,7 +60,7 @@ func TestJSONLRoundTrip(t *testing.T) {
 }
 
 const sampleText = "================================================================================\n" +
-	"  \x1b[36mkotowatch\x1b[0m - Real-Time Process, Network & File Security Monitor (windows/amd64)\n" +
+	"  \x1b[36mkotowatch v0.2.0\x1b[0m - Real-Time Process, Network & File Security Monitor (windows/amd64)\n" +
 	"================================================================================\n" +
 	"  管理者権限 : \x1b[32mTRUE (システム全体監視有効)\x1b[0m\n" +
 	"  収集エンジン: ETW\n" +
@@ -112,7 +119,7 @@ func TestTextParse(t *testing.T) {
 	}
 
 	s := recs[0].Session
-	if s.OS != "windows" || !s.Admin || s.Collector != "ETW" || s.RuleCount != 20 {
+	if s.Version != "v0.2.0" || s.OS != "windows" || !s.Admin || s.Collector != "ETW" || s.RuleCount != 20 {
 		t.Errorf("session = %+v", s)
 	}
 	proc := recs[1].Event
@@ -157,5 +164,24 @@ func TestTextParseUTF16(t *testing.T) {
 	recs, st := readAll(t, path)
 	if st.Format != FormatText || len(recs) != 10 {
 		t.Fatalf("stats = %+v, records = %d", st, len(recs))
+	}
+}
+
+func TestAlertLog(t *testing.T) {
+	// alert_actions.log_file written by the v0.2.0 dispatcher.
+	lines := `{"timestamp":"2026-10-27T10:00:00+09:00","rule_id":"suspicious_remote_port","severity":"CRITICAL","description":"C2","killed":true,"event":{"timestamp":"2026-10-27T10:00:00+09:00","type":"NET","action":"CONNECT","pid":7,"ppid":1,"process_name":"nc","remote_addr":"203.0.113.9","remote_port":4444,"direction":"outbound"}}
+{"timestamp":"2026-10-27T10:00:00+09:00","rule_id":"cli_transfer_outbound","severity":"MEDIUM","description":"CLI","event":{"timestamp":"2026-10-27T10:00:00+09:00","type":"NET","action":"CONNECT","pid":7,"ppid":1,"process_name":"nc","remote_addr":"203.0.113.9","remote_port":4444,"direction":"outbound"}}
+`
+	path := filepath.Join(t.TempDir(), "kotowatch_alerts.jsonl")
+	os.WriteFile(path, []byte(lines), 0o600)
+	recs, st := readAll(t, path)
+	if st.Format != FormatAlertLog || st.Skipped != 0 || len(recs) != 3 {
+		t.Fatalf("stats = %+v, records = %d", st, len(recs))
+	}
+	if recs[0].Kind != KindEvent || recs[0].Event.ProcessName != "nc" || recs[0].Event.RemotePort != 4444 {
+		t.Errorf("event = %+v", recs[0].Event)
+	}
+	if !recs[1].Killed || recs[1].Alert.RuleID != "suspicious_remote_port" || recs[2].Killed {
+		t.Errorf("alerts = %+v / %+v", recs[1], recs[2])
 	}
 }

@@ -230,7 +230,7 @@ func BuildView(r *Report, maxAlerts int) *View {
 			{Text: num(s.Lines)}, {Text: num(s.Records)}, {Text: num(s.Skipped)}})
 	}
 	sess := Table{Title: "監視セッション", Empty: "セッション情報なし",
-		Headers: []string{"開始", "ホスト", "OS/Arch", "管理者", "収集エンジン", "ルール", "記録"}}
+		Headers: []string{"開始", "バージョン", "ホスト", "OS/Arch", "管理者", "収集エンジン", "ルール", "記録"}}
 	for _, s := range r.Sessions {
 		admin := "no"
 		if s.Admin {
@@ -240,7 +240,7 @@ func BuildView(r *Report, maxAlerts int) *View {
 		if s.RuleCount > 0 {
 			rules = fmt.Sprintf("%s (%d)", s.Config, s.RuleCount)
 		}
-		sess.Rows = append(sess.Rows, []Cell{{Text: fmtTime(s.Start), NoWrap: true}, {Text: s.Host},
+		sess.Rows = append(sess.Rows, []Cell{{Text: fmtTime(s.Start), NoWrap: true}, {Text: s.Version}, {Text: s.Host},
 			{Text: s.OS + "/" + s.Arch}, {Text: admin}, {Text: s.Collector}, {Text: rules, Mono: true}, {Text: s.LogMode}})
 	}
 	v.Sections = append(v.Sections, Section{ID: "sources", Title: "入力と監視セッション", Tables: []Table{src, sess}})
@@ -293,14 +293,21 @@ func findings(r *Report) []string {
 	if r.AlertsOnly {
 		f = append(f, "このログは --log-alerts-only で記録されているため、イベント件数はアラート対象のみです。")
 	}
-	textOnly, hasEvents := false, r.Events > r.Alerts
-	for _, s := range r.Sources {
-		if s.Format == eventlog.FormatText {
-			textOnly = true
-		}
+	if r.Killed > 0 {
+		f = append(f, fmt.Sprintf("kill_process によりプロセスを強制終了したアラートが %s 件あります。", num(r.Killed)))
 	}
-	if textOnly && !hasEvents {
-		f = append(f, "テキスト出力を解析しています。-v なしで記録した出力には通常イベントが含まれないため、統計はアラート分のみです。")
+	if r.Events <= r.Alerts {
+		for _, s := range r.Sources {
+			switch s.Format {
+			case eventlog.FormatText:
+				f = append(f, "テキスト出力を解析しています。-v なしで記録した出力には通常イベントが含まれないため、統計はアラート分のみです。")
+			case eventlog.FormatAlertLog:
+				f = append(f, "アラートログ（alert_actions.log_file）を解析しています。通常イベントは記録されないため、統計はアラート対象のイベントのみです。全イベントを集計するには kotowatch --log を使ってください。")
+			default:
+				continue
+			}
+			break
+		}
 	}
 	return f
 }

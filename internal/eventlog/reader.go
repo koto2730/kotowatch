@@ -9,12 +9,15 @@ import (
 	"os"
 	"strings"
 	"unicode/utf16"
+
+	"kotowatch/internal/model"
 )
 
 // Input formats detected by ReadFile.
 const (
-	FormatJSONL = "jsonl"
-	FormatText  = "text"
+	FormatJSONL    = "jsonl"    // kotowatch --log
+	FormatAlertLog = "alertlog" // alert_actions.log_file (alerts only, one object per alert)
+	FormatText     = "text"     // redirected terminal output
 )
 
 // ReadStats summarizes one parsed file.
@@ -77,13 +80,17 @@ func ReadFile(path string, fn func(Record)) (ReadStats, error) {
 	}
 
 	if strings.HasPrefix(first, "{") {
-		st.Format = FormatJSONL
-		parseJSONLine(first, &st, fn)
+		jp := &jsonParser{st: &st, fn: fn}
+		jp.line(first)
 		for sc.Scan() {
 			st.Lines++
 			if line := strings.TrimSpace(sc.Text()); line != "" {
-				parseJSONLine(line, &st, fn)
+				jp.line(line)
 			}
+		}
+		st.Format = FormatJSONL
+		if jp.alertLog && !jp.kinded {
+			st.Format = FormatAlertLog
 		}
 	} else {
 		st.Format = FormatText
@@ -102,20 +109,71 @@ func ReadFile(path string, fn func(Record)) (ReadStats, error) {
 	return st, nil
 }
 
-func parseJSONLine(line string, st *ReadStats, fn func(Record)) {
+// jsonParser reads both JSON Lines flavors written by kotowatch: records with a
+// "kind" field (--log), and bare alert objects (alert_actions.log_file).
+type jsonParser struct {
+	st       *ReadStats
+	fn       func(Record)
+	kinded   bool
+	alertLog bool
+	lastEv   *model.Event
+}
+
+// alertLogLine is one entry of alert_actions.log_file.
+type alertLogLine struct {
+	RuleID      string      `json:"rule_id"`
+	Severity    string      `json:"severity"`
+	Description string      `json:"description"`
+	Killed      bool        `json:"killed"`
+	Event       model.Event `json:"event"`
+}
+
+func (p *jsonParser) emit(r Record) {
+	p.st.Records++
+	p.fn(r)
+}
+
+func (p *jsonParser) line(line string) {
+	var probe struct {
+		Kind   string `json:"kind"`
+		RuleID string `json:"rule_id"`
+	}
+	if err := json.Unmarshal([]byte(line), &probe); err != nil {
+		p.st.Skipped++ // e.g. a final line truncated by a crash
+		return
+	}
+	if probe.Kind == "" && probe.RuleID != "" {
+		var al alertLogLine
+		if err := json.Unmarshal([]byte(line), &al); err != nil {
+			p.st.Skipped++
+			return
+		}
+		p.alertLog = true
+		// The alert log holds no plain events; count each alerted event once
+		// (several rules can fire on the same event).
+		if p.lastEv == nil || !sameEvent(*p.lastEv, al.Event) {
+			ev := al.Event
+			p.emit(Record{Kind: KindEvent, Event: &ev})
+			p.lastEv = &ev
+		}
+		p.emit(Record{Kind: KindAlert, Killed: al.Killed, Alert: &model.Alert{
+			RuleID: al.RuleID, Severity: al.Severity, Description: al.Description, Event: al.Event}})
+		return
+	}
+
 	var rec Record
 	if err := json.Unmarshal([]byte(line), &rec); err != nil {
-		st.Skipped++ // e.g. a final line truncated by a crash
+		p.st.Skipped++
 		return
 	}
 	switch {
 	case rec.Kind == KindSession && rec.Session != nil,
 		rec.Kind == KindEvent && rec.Event != nil,
 		rec.Kind == KindAlert && rec.Alert != nil:
-		st.Records++
-		fn(rec)
+		p.kinded = true
+		p.emit(rec)
 	default:
-		st.Skipped++
+		p.st.Skipped++
 	}
 }
 

@@ -26,4 +26,6 @@ Thumbs.db
 *.swp
 *.swo
 *.log
+*.jsonl
+*.pid
 *.tmp

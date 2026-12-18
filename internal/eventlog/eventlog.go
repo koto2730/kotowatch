@@ -23,6 +23,7 @@ const (
 // Session describes one kotowatch run; it is written once at startup.
 type Session struct {
 	Start     time.Time `json:"start"`
+	Version   string    `json:"version,omitempty"`
 	Host      string    `json:"host,omitempty"`
 	OS        string    `json:"os,omitempty"`
 	Arch      string    `json:"arch,omitempty"`
@@ -40,6 +41,9 @@ type Record struct {
 	Session *Session     `json:"session,omitempty"`
 	Event   *model.Event `json:"event,omitempty"`
 	Alert   *model.Alert `json:"alert,omitempty"`
+
+	// Killed is set for alerts read from an alert_actions.log_file whose process was terminated.
+	Killed bool `json:"-"`
 }
 
 // Time returns the record's timestamp.

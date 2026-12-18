@@ -229,6 +229,10 @@ func (c *UnixCollector) runFileWatcher(ctx context.Context, out chan<- model.Eve
 			if action == "" {
 				continue
 			}
+			lowerName := strings.ToLower(ev.Name)
+			if strings.Contains(lowerName, "kotowatch_alerts") || strings.HasSuffix(lowerName, "kotowatch.pid") {
+				continue
+			}
 			select {
 			case out <- model.Event{
 				Timestamp:   time.Now(),
@@ -273,11 +277,7 @@ func (c *UnixCollector) runProcessAndNetworkMonitor(ctx context.Context, out cha
 		case <-procTicker.C:
 			newProcs := c.store.RefreshSnapshot()
 			for _, info := range newProcs {
-				if info.PID == selfPID || info.PID == 0 {
-					continue
-				}
-				// Ignore kotowatch's own child ps/lsof commands
-				if info.PPID == selfPID && (info.Name == "ps" || info.Name == "lsof") {
+				if info.PID == selfPID || info.PPID == selfPID || info.PID == 0 {
 					continue
 				}
 				if !c.store.ShouldEmitProcess(info.PID) {

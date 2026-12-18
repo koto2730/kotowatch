@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -117,6 +118,10 @@ func (c *WindowsCollector) runFileWatcher(ctx context.Context, out chan<- model.
 			if action == "" {
 				continue
 			}
+			lowerName := strings.ToLower(ev.Name)
+			if strings.Contains(lowerName, "kotowatch_alerts") || strings.HasSuffix(lowerName, "kotowatch.pid") {
+				continue
+			}
 			select {
 			case out <- model.Event{
 				Timestamp:   time.Now(),
@@ -153,7 +158,7 @@ func (c *WindowsCollector) runUserModeFallback(ctx context.Context, out chan<- m
 			// 1. Check new processes
 			newProcs := c.store.RefreshSnapshot()
 			for _, info := range newProcs {
-				if info.PID == selfPID || info.PID == 0 {
+				if info.PID == selfPID || info.PPID == selfPID || info.PID == 0 {
 					continue
 				}
 				if !c.store.ShouldEmitProcess(info.PID) {

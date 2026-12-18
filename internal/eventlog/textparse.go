@@ -41,7 +41,7 @@ var (
 	aNetRe   = regexp.MustCompile(`^\[(\w*)\] (\S+):(\d+) -> (\S+):(\d+)(?: \(Domain: (.*)\))?$`)
 	aDNSRe   = regexp.MustCompile(`^(.*) \(Resolved: (.*)\)$`)
 	aFileRe  = regexp.MustCompile(`^\[(\w+)\] (.*)$`)
-	bannerRe = regexp.MustCompile(`kotowatch - .*\((\w+)/(\w+)\)`)
+	bannerRe = regexp.MustCompile(`kotowatch(?: (v\S+))? - .*\((\w+)/(\w+)\)`)
 	rulesRe  = regexp.MustCompile(`^(.*) \((\d+) ルール読込済\)$`)
 )
 
@@ -95,7 +95,7 @@ func (p *textParser) finish() { p.flushAlert() }
 
 func (p *textParser) bannerLine(s string) {
 	if m := bannerRe.FindStringSubmatch(s); m != nil {
-		p.session = &Session{OS: m[1], Arch: m[2], LogMode: "text"}
+		p.session = &Session{Version: m[1], OS: m[2], Arch: m[3], LogMode: "text"}
 		return
 	}
 	if p.session == nil {
