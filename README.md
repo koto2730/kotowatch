@@ -32,7 +32,7 @@
 
 ## ビルド済みパッケージ（`build/` フォルダ構成）
 
-各OS向けにビルドされた実行ファイルと対応するルール定義ファイルは `build/` 配下のOS別フォルダに格納されています。各OSフォルダごと配布・コピーしてすぐに実行できます。
+`build/` はリポジトリには含まれていません（`.gitignore` で除外）。下記「ソースからのビルド」のコマンドで実行ファイルを生成し、ルール定義ファイル（`rules*.yaml`）を各OSフォルダへコピーすると、次の構成になります。各OSフォルダごと配布・コピーしてすぐに実行できます。
 
 ```text
 build/
@@ -433,7 +433,7 @@ kotowatch/
 ├── rules.yaml                          # Windows用 監視パス・全20検知ルール定義
 ├── rules.macos.yaml                    # macOS用 監視パス・全20検知ルール定義
 ├── rules.linux.yaml                    # Linux用 監視パス・全20検知ルール定義
-├── build/                              # リリース・配布用OS別ビルド成果物
+├── build/                              # リリース・配布用OS別ビルド成果物（ローカル生成・git管理外）
 │   ├── windows/                        # Windows (kotowatch.exe + rules.yaml)
 │   ├── macos/                          # macOS (kotowatch[arm64/amd64] + rules.yaml)
 │   └── linux/                          # Linux (kotowatch[amd64/arm64] + rules.yaml)
