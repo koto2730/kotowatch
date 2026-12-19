@@ -119,7 +119,7 @@ cd build\windows
 #### macOS の場合 (`build/macos/`)
 ```bash
 cd build/macos
-chmod +x ./kotowatch ./kotoreport
+chmod 700 ./kotowatch ./kotoreport   # 所有者のみ実行可能（他ユーザー・グループは実行不可）
 chmod 600 ./rules.yaml ./rules.macos.yaml   # 600 以外（グループ/他ユーザーがアクセス可）だと起動できません
 
 # 1. リアルタイム観察モード（sudoでシステム全体 + Endpoint Security監視を有効化）
@@ -134,7 +134,7 @@ sudo ./kotowatch --stop
 #### Linux の場合 (`build/linux/`)
 ```bash
 cd build/linux
-chmod +x ./kotowatch ./kotoreport
+chmod 700 ./kotowatch ./kotoreport   # 所有者のみ実行可能（他ユーザー・グループは実行不可）
 chmod 600 ./rules.yaml ./rules.linux.yaml   # 600 以外（グループ/他ユーザーがアクセス可）だと起動できません
 
 # 1. リアルタイム観察モード（sudoで全ユーザーのプロセス・ソケットinodeの紐付けを有効化）
