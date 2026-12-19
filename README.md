@@ -32,7 +32,7 @@
 
 ## ビルド済みパッケージ（`build/` フォルダ構成）
 
-各OS向けにビルドされた実行ファイルと対応するルール定義ファイルは `build/` 配下のOS別フォルダに格納されています。各OSフォルダごと配布・コピーしてすぐに実行できます。
+`build/` はリポジトリには含まれていません（`.gitignore` で除外）。下記「ソースからのビルド」のコマンドで実行ファイルを生成し、ルール定義ファイル（`rules*.yaml`）を各OSフォルダへコピーすると、次の構成になります。各OSフォルダごと配布・コピーしてすぐに実行できます。
 
 ```text
 build/
@@ -119,7 +119,8 @@ cd build\windows
 #### macOS の場合 (`build/macos/`)
 ```bash
 cd build/macos
-chmod +x ./kotowatch ./kotoreport
+chmod 700 ./kotowatch ./kotoreport   # 所有者のみ実行可能（他ユーザー・グループは実行不可）
+chmod 600 ./rules.yaml ./rules.macos.yaml   # 600 以外（グループ/他ユーザーがアクセス可）だと起動できません
 
 # 1. リアルタイム観察モード（sudoでシステム全体 + Endpoint Security監視を有効化）
 sudo ./kotowatch -v
@@ -133,7 +134,8 @@ sudo ./kotowatch --stop
 #### Linux の場合 (`build/linux/`)
 ```bash
 cd build/linux
-chmod +x ./kotowatch ./kotoreport
+chmod 700 ./kotowatch ./kotoreport   # 所有者のみ実行可能（他ユーザー・グループは実行不可）
+chmod 600 ./rules.yaml ./rules.linux.yaml   # 600 以外（グループ/他ユーザーがアクセス可）だと起動できません
 
 # 1. リアルタイム観察モード（sudoで全ユーザーのプロセス・ソケットinodeの紐付けを有効化）
 sudo ./kotowatch -v
@@ -155,6 +157,8 @@ sudo ./kotowatch --stop
 | `--log <path>` | 全イベントとアラートを **JSON Lines** 形式でファイルに追記保存します（`-v` の有無に関係なく全イベントを記録）。`kotoreport` で解析できます。 |
 | `--log-alerts-only` | `--log` にアラートとその対象イベントだけを保存し、ログ容量を抑えます。 |
 | `-V`, `--version` | バージョン情報（例: `kotowatch v0.2.0`）を表示します。 |
+
+> **ファイルのパーミッション（macOS / Linux）**: ルール定義YAML（`rules.yaml` 等）は `exec_command` で任意のコマンドを実行できるため、**所有者以外がアクセスできるパーミッション（`644` など）の場合は起動を拒否します**。`chmod 600 rules.yaml` を実行してください（`400` も可）。また kotowatch / kotoreport が作成する `kotowatch.pid`・JSONL ログ（`--log` / `log_file`）・レポート出力（`-o report.html` 等）はすべて `600` で作成され、既存ファイルに書き込む場合も `600` に変更されます。Windows ではこのチェックは行いません（ACL で管理してください）。
 
 ---
 
@@ -429,7 +433,7 @@ kotowatch/
 ├── rules.yaml                          # Windows用 監視パス・全20検知ルール定義
 ├── rules.macos.yaml                    # macOS用 監視パス・全20検知ルール定義
 ├── rules.linux.yaml                    # Linux用 監視パス・全20検知ルール定義
-├── build/                              # リリース・配布用OS別ビルド成果物
+├── build/                              # リリース・配布用OS別ビルド成果物（ローカル生成・git管理外）
 │   ├── windows/                        # Windows (kotowatch.exe + rules.yaml)
 │   ├── macos/                          # macOS (kotowatch[arm64/amd64] + rules.yaml)
 │   └── linux/                          # Linux (kotowatch[amd64/arm64] + rules.yaml)

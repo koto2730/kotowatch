@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kotowatch/internal/model"
+	"kotowatch/internal/secfile"
 )
 
 // Record kinds.
@@ -74,7 +75,7 @@ func Open(path string) (*Writer, error) {
 			return nil, err
 		}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := secfile.OpenAppend(path)
 	if err != nil {
 		return nil, err
 	}

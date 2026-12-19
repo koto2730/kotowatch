@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"kotowatch/internal/secfile"
 )
 
 func defaultConfigPath() string {
@@ -64,7 +66,7 @@ func startBackgroundProcess(pidFile string) (int, error) {
 		return 0, err
 	}
 	pid := cmd.Process.Pid
-	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(pid)+"\n"), 0644)
+	_ = secfile.WriteFile(pidFile, []byte(strconv.Itoa(pid)+"\n"))
 	_ = cmd.Process.Release()
 	return pid, nil
 }

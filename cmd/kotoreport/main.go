@@ -19,6 +19,7 @@ import (
 
 	"kotowatch/internal/eventlog"
 	"kotowatch/internal/report"
+	"kotowatch/internal/secfile"
 )
 
 func main() {
@@ -119,7 +120,7 @@ func main() {
 	var w io.Writer = os.Stdout
 	var f *os.File
 	if *out != "" {
-		if f, err = os.Create(*out); err != nil {
+		if f, err = secfile.Create(*out); err != nil {
 			fail("%v", err)
 		}
 		w = f

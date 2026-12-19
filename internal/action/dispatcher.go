@@ -13,6 +13,7 @@ import (
 
 	"kotowatch/internal/config"
 	"kotowatch/internal/model"
+	"kotowatch/internal/secfile"
 )
 
 // Dispatcher executes configured actions (log file, desktop notification, webhook, custom command, process kill) on alerts.
@@ -208,7 +209,7 @@ func (d *Dispatcher) writeLogEntry(a model.Alert, killed bool) {
 
 	d.logMu.Lock()
 	defer d.logMu.Unlock()
-	f, err := os.OpenFile(d.cfg.LogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := secfile.OpenAppend(d.cfg.LogFile)
 	if err != nil {
 		return
 	}
