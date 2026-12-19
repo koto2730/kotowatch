@@ -77,8 +77,12 @@ type Rule struct {
 	OnAlert RuleActions `yaml:"on_alert,omitempty"`
 }
 
-// Load reads and parses the YAML configuration file, expanding environment variables in watch_paths.
+// Load checks the file permission (Unix: must not be accessible by group/others),
+// then reads and parses the YAML configuration file, expanding environment variables in watch_paths.
 func Load(path string) (*Config, error) {
+	if err := checkPermission(path); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
