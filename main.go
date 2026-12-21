@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -59,7 +60,18 @@ func main() {
 	}
 
 	if *stopDaemon {
+		// --stop --elevate: 明示的に管理者権限へ昇格してから停止する
+		if *elevate && !procstore.IsAdmin() {
+			elevateForStop()
+			return
+		}
 		pid, err := stopBackgroundProcess(defaultPIDFile)
+		if err != nil && errors.Is(err, os.ErrPermission) && !procstore.IsAdmin() {
+			// PIDファイルまたはプロセスが管理者権限 (--elevate) で作成されている場合は自動で昇格する
+			fmt.Printf("%s[INFO] 管理者権限で起動された kotowatch のため、管理者権限へ昇格して停止します。%s\n", colorYellow, colorReset)
+			elevateForStop()
+			return
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s[ERROR] バックグラウンドプロセスの停止に失敗しました: %v%s\n", colorRed, err, colorReset)
 			os.Exit(1)
@@ -336,4 +348,15 @@ func printAlert(a model.Alert) {
 		fmt.Printf("  File    : [%s] %s\n", ev.Action, ev.FilePath)
 	}
 	fmt.Println()
+}
+
+// elevateForStop re-runs the current command line (including --stop) with
+// administrator privileges. On macOS/Linux it replaces the current process
+// via sudo; on Windows it opens a UAC prompt.
+func elevateForStop() {
+	if err := relaunchAsAdmin(); err != nil {
+		fmt.Fprintf(os.Stderr, "%s[ERROR] 管理者権限への昇格に失敗しました: %v%s\n", colorRed, err, colorReset)
+		os.Exit(1)
+	}
+	fmt.Printf("%s[INFO] 管理者権限で停止処理を実行しました。%s\n", colorGreen, colorReset)
 }
