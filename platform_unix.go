@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -74,6 +75,9 @@ func startBackgroundProcess(pidFile string) (int, error) {
 func stopBackgroundProcess(pidFile string) (int, error) {
 	data, err := os.ReadFile(pidFile)
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return 0, fmt.Errorf("PIDファイル (%s) を読み取る権限がありません: %w", pidFile, err)
+		}
 		return 0, fmt.Errorf("PIDファイル (%s) が見つかりません: %w", pidFile, err)
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
@@ -86,6 +90,10 @@ func stopBackgroundProcess(pidFile string) (int, error) {
 		return pid, err
 	}
 	if err := proc.Signal(syscall.SIGTERM); err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			// 管理者権限で動作中のプロセス: PIDファイルは残したまま呼び出し元に昇格を委ねる
+			return pid, fmt.Errorf("プロセス (PID: %d) を停止する権限がありません: %w", pid, err)
+		}
 		_ = proc.Kill()
 	}
 	_ = os.Remove(pidFile)
