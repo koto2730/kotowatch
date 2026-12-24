@@ -8,11 +8,13 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -38,6 +40,7 @@ func main() {
   kotoreport -o report.html kotowatch.jsonl        # HTMLレポートを作成
   kotoreport -format md -o report.md logs/*.jsonl  # Markdownで出力
   kotoreport -since "2026-12-01" -min-severity HIGH -o r.html kotowatch.jsonl
+  kotoreport -elevate -o report.html kotowatch.jsonl  # root所有のログを読む（macOS / Linux）
 
 オプション:
 `)
@@ -50,6 +53,7 @@ func main() {
 	minSev := flag.String("min-severity", "", "この重要度以上のアラートのみ集計: LOW / MEDIUM / HIGH / CRITICAL")
 	topN := flag.Int("top", 15, "ランキング表の表示件数")
 	maxAlerts := flag.Int("max-alerts", 200, "アラート詳細の最大表示件数（0 = 無制限）")
+	elevated := flag.Bool("elevate", false, "sudo で昇格して root 所有のログを読み込む（macOS / Linux）。-o のファイルは実行ユーザーの所有で作成")
 	flag.Parse()
 
 	if flag.NArg() == 0 {
@@ -96,6 +100,13 @@ func main() {
 		fail("-format は text / md / html のいずれかを指定してください")
 	}
 
+	// Elevate before expanding wildcards: the log directory may be root-only too.
+	if *elevated {
+		if err := elevate(); err != nil {
+			fail("管理者権限への昇格に失敗しました: %v", err)
+		}
+	}
+
 	files, err := expandArgs(flag.Args())
 	if err != nil {
 		fail("%v", err)
@@ -105,6 +116,9 @@ func main() {
 	for _, f := range files {
 		st, err := eventlog.ReadFile(f, an.Add)
 		if err != nil {
+			if errors.Is(err, os.ErrPermission) && !*elevated && runtime.GOOS != "windows" {
+				fail("%s の読み込みに失敗しました: %v\n        root 所有のログは -elevate を付けると読み込めます", f, err)
+			}
 			fail("%s の読み込みに失敗しました: %v", f, err)
 		}
 		an.AddSource(st)
@@ -115,6 +129,13 @@ func main() {
 		fmt.Fprintln(os.Stderr)
 	}
 
+	// Root is needed only to read the logs; write the report as the invoking user.
+	if *elevated {
+		if err := dropPrivileges(); err != nil {
+			fail("元のユーザー権限に戻せませんでした: %v", err)
+		}
+	}
+
 	view := report.BuildView(an.Result(), *maxAlerts)
 
 	var w io.Writer = os.Stdout
@@ -122,6 +143,11 @@ func main() {
 	if *out != "" {
 		if f, err = secfile.Create(*out); err != nil {
 			fail("%v", err)
+		}
+		if *elevated {
+			if err := ownByCurrentUser(f); err != nil {
+				fail("%s の所有者を設定できませんでした: %v", *out, err)
+			}
 		}
 		w = f
 	}

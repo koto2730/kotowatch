@@ -264,11 +264,15 @@ sudo ./kotowatch --background --log logs/kotowatch.jsonl
 
 # 期間と重要度で絞り込み（直近24時間の HIGH 以上）
 ./kotoreport -since 24h -min-severity HIGH -o report.html logs/kotowatch.jsonl
+
+# sudo / --elevate で記録した root 所有のログを読み込む（macOS / Linux）
+./kotoreport -elevate -o report.html logs/kotowatch.jsonl
 ```
 
 | フラグ | 説明 |
 | :--- | :--- |
 | `-o <path>` | 出力ファイル（省略時は標準出力）。 |
+| `-elevate` | `sudo` で昇格して root 所有のログを読み込みます（macOS / Linux 専用）。root 権限はログの読み込みにだけ使い、`-o` のファイルは元のユーザーの権限で書き込むため、所有者は `$USER` とそのプライマリグループになります。出力先が root 所有のファイルやディレクトリの場合は書き込めません。 |
 | `-format text\|md\|html` | 出力形式（省略時は `-o` の拡張子から判定、なければ `text`）。 |
 | `-since` / `-until` | 集計期間。`2026-12-01`、`"2026-12-01 09:00"`、`24h`（＝24時間前）などを指定できます。 |
 | `-min-severity` | この重要度以上のアラートのみ集計（`LOW` / `MEDIUM` / `HIGH` / `CRITICAL`）。 |
